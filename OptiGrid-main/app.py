@@ -4,6 +4,8 @@ import pydeck as pdk
 from math import radians, sin, cos, sqrt, atan2
 from itertools import combinations
 
+from demand_forecasting import train_and_forecast
+
 
 # =========================================================
 # PAGE CONFIG
@@ -336,6 +338,93 @@ else:
             "Longitude"
         ]
     )
+
+
+
+# =========================================================
+# MACHINE LEARNING: DEMAND FORECASTING
+# =========================================================
+
+st.markdown(
+    '<div class="section-title">🤖 ML Demand Forecasting (Random Forest)</div>',
+    unsafe_allow_html=True
+)
+st.markdown(
+    "Upload historical daily demand data to train a Random Forest model. "
+    "The model predicts next-day orders for each neighborhood. "
+    "The forecast can then become the demand input to the existing warehouse optimizer."
+)
+st.caption(
+    "CSV format: Date, Neighborhood, Latitude, Longitude, Daily Orders. "
+    "Use one row per neighborhood per date. A ready-made Olist preparation script "
+    "is included in the repository."
+)
+history_file = st.file_uploader(
+    "Upload historical demand CSV", type=["csv"], key="demand_history_upload"
+)
+if history_file is not None:
+    if st.button("🧠 Train model and forecast next-day demand", key="train_demand_model"):
+        try:
+            history_df = pd.read_csv(history_file)
+            with st.spinner("Training and evaluating the Random Forest model..."):
+                forecast_df, model_metrics, _ = train_and_forecast(history_df)
+            st.session_state["ml_forecasts"] = forecast_df
+            st.session_state["ml_metrics"] = model_metrics
+            st.session_state["ml_source_name"] = history_file.name
+            st.success("Demand forecasting model trained successfully.")
+        except Exception as exc:
+            st.error(f"Could not train the demand model: {exc}")
+
+if "ml_forecasts" in st.session_state:
+    forecast_df = st.session_state["ml_forecasts"]
+    model_metrics = st.session_state["ml_metrics"]
+    st.caption(
+        f"Forecast source: {st.session_state.get('ml_source_name', 'uploaded CSV')} "
+        f"· Forecast date: {forecast_df['Date'].iloc[0].strftime('%Y-%m-%d')}"
+    )
+    metric_a, metric_b, metric_c = st.columns(3)
+    metric_a.metric("Test MAE", f"{model_metrics['mae']:.2f} orders")
+    metric_b.metric("Test RMSE", f"{model_metrics['rmse']:.2f} orders")
+    metric_c.metric("Training rows", f"{model_metrics['train_rows']:,}")
+    st.caption(
+        f"Chronological holdout begins {model_metrics['test_start']}; "
+        f"evaluation rows: {model_metrics['test_rows']:,}. "
+        "MAE/RMSE are measured on a held-out time period, not the training data."
+    )
+    st.dataframe(forecast_df, use_container_width=True, hide_index=True)
+
+    current_names = set(neighborhoods["Neighborhood"].astype(str).str.strip().str.casefold())
+    forecast_names = set(forecast_df["Neighborhood"].astype(str).str.strip().str.casefold())
+    all_regions_match = current_names.issubset(forecast_names)
+    if all_regions_match:
+        use_forecast = st.checkbox(
+            "Use predicted daily orders in the warehouse optimization",
+            value=False, key="use_ml_forecast"
+        )
+        if use_forecast:
+            forecast_map = {
+                str(row["Neighborhood"]).strip().casefold(): int(row["Predicted Daily Orders"])
+                for _, row in forecast_df.iterrows()
+            }
+            neighborhoods = neighborhoods.copy()
+            neighborhoods["Daily Orders"] = neighborhoods["Neighborhood"].apply(
+                lambda name: forecast_map[str(name).strip().casefold()]
+            )
+            st.info(
+                "The optimizer will use Random Forest predicted orders instead of the "
+                "original/manual Daily Orders values for the matching neighborhoods."
+            )
+    else:
+        missing_regions = sorted(
+            set(neighborhoods["Neighborhood"].astype(str).str.strip())
+            - set(forecast_df["Neighborhood"].astype(str).str.strip())
+        )
+        st.warning(
+            "Forecasts are not applied because one or more current neighborhood names "
+            "do not match the uploaded history. Matching is required so the model's "
+            "predictions are not assigned to the wrong locations. Missing matches: "
+            + ", ".join(missing_regions[:8])
+        )
 
 
 # =========================================================
@@ -934,8 +1023,8 @@ if st.session_state.get("optimized", False):
     # =====================================================
 
     view_state = pdk.ViewState(
-        latitude=12.9716,
-        longitude=77.5946,
+        latitude=float(neighborhoods["Latitude"].mean()),
+        longitude=float(neighborhoods["Longitude"].mean()),
         zoom=10.5,
         pitch=0
     )
