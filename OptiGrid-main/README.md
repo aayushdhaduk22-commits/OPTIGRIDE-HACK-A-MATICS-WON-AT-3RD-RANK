@@ -73,6 +73,7 @@ Distance is represented in kilometers.
 - Python
 - Streamlit
 - Pandas
+- scikit-learn (Random Forest demand forecasting)
 - Python `math` module
 - Python `itertools` module
 
@@ -118,3 +119,29 @@ Built for the VECTOR theme.
 ## 📄 Project Status
 
 OptiGrid is a working prototype demonstrating demand-aware warehouse location optimization and delivery-distance comparison.
+
+
+## 🤖 Machine Learning: Random Forest Demand Forecasting
+
+OptiGrid includes a supervised-learning module that predicts next-day orders per neighborhood using a `RandomForestRegressor`.
+
+1. Upload historical data with columns `Date`, `Neighborhood`, `Latitude`, `Longitude`, and `Daily Orders`.
+2. The app creates daily series and derives calendar features, previous-day demand, seven-day lag demand, and the previous seven-day mean.
+3. A Random Forest pipeline learns demand patterns. Neighborhood names are one-hot encoded.
+4. The app evaluates on a chronological holdout period and reports MAE and RMSE.
+5. If forecast region names match the current app neighborhoods, the user can apply predicted daily orders to the existing warehouse optimizer.
+6. Warehouse placement itself remains the existing Haversine-distance and exhaustive-search optimization.
+
+### Public dataset: Olist Brazilian E-Commerce
+
+Download the [Olist Brazilian E-Commerce Public Dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce), extract its CSV files, and run:
+
+```bash
+python prepare_olist.py --data-dir ./data/raw --output ./data/olist_demand_history.csv
+```
+
+The script uses the orders, customers, and geolocation files and keeps the 100 highest-volume postal-code regions by default. The dataset contains historical Brazilian orders (2016–2018) and is licensed CC BY-NC-SA 4.0.
+
+**Geographic limitation:** Olist is Brazilian historical data, not Bengaluru data. Do not present its forecasts as current Bengaluru demand. For forecasts to be applied to the Bengaluru demo, upload historical demand for the same Bengaluru neighborhood names and coordinates. The app intentionally refuses to apply forecasts when region names do not match.
+
+Install dependencies with `pip install -r requirements.txt`.
